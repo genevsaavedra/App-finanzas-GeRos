@@ -1,0 +1,12 @@
+{
+  "name": "Cuentas de la casa",
+  "short_name": "Cuentas",
+  "description": "Gastos, ingresos, deudas y facturas del hogar",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#F4F3F9",
+  "theme_color": "#5A3FA3",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
