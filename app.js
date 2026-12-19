@@ -441,7 +441,7 @@
     var f = S.f; if (!f || !f.foto || f.leyendo) return;
     f.leyendo = true; renderSheet();
     try {
-      var r = await sb.functions.invoke('dynamic-service', { body: { image_base64: f.foto.b64, mime_type: 'image/jpeg' } });
+      var r = await sb.functions.invoke(CFG.FUNCION_LECTURA || 'leer-factura', { body: { image_base64: f.foto.b64, mime_type: 'image/jpeg' } });
       var data = r.data;
       if (r.error && !data) { try { data = await r.error.context.json(); } catch (e) { data = { ok: false, codigo: 'sin_funcion', error: String((r.error && (r.error.name + ' ' + r.error.message)) || '') + (r.error && r.error.context && r.error.context.status ? ' HTTP ' + r.error.context.status : ''), }; } }
       if (!data || !data.ok) { toast((ERR_IA[data && data.codigo] || 'No pude leer la factura.') + (data && (data.codigo || data.error) ? ' [' + [data.codigo, data.error].filter(Boolean).join(': ').slice(0, 160) + ']' : ''), true); }
