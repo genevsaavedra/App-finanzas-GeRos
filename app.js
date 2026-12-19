@@ -5,7 +5,7 @@
   var $ = function (s) { return document.querySelector(s); };
   var app = $('#app'), tabs = $('#tabs'), sheet = $('#sheet'), toastEl = $('#toast');
 
-  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&', '<': '<', '>': '>', '"': '"', "'": ''' }[c]; }); }
   function num(x) { var v = L.parseNum(x); return isFinite(v) ? v : 0; }
   function usd(x) { return x == null || isNaN(x) ? '—' : (x < 0 ? '-$' : '$') + Math.abs(x).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function bs(x) { return x == null || isNaN(x) ? '—' : 'Bs ' + Number(x).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
@@ -25,7 +25,7 @@
 
   /* ---------- estado ---------- */
   var S = {
-    user: null, por: store('por') || (CFG.PERSONAS || [])[0] || '', tab: 'resumen', qInicio: L.quincenaInicio(L.hoy()),
+    user: null, por: store('por') || (CFG.PERSONAS || [])[0] || '', tab: 'resumen', qInicio: L.quincenaInicio(L.hoy()), resumenModo: 'quincena',
     filtro: 'todos', movs: [], deudas: [], tasas: {}, lista: [], productos: [], cfg: { tope_viveres: 65 },
     thumbs: {}, cargando: false, error: '', f: null, editLista: false, loginMsg: ''
   };
@@ -104,9 +104,26 @@
       '<div class="actions"><button class="btn primary" type="submit">Entrar</button></div></form>';
   }
 
+  function rangoResumen() {
+    if (S.resumenModo === 'mes') {
+      var d = L.aFecha(S.qInicio), y = d.getUTCFullYear(), m = d.getUTCMonth();
+      var ini = L.ymdDe(new Date(Date.UTC(y, m, 1)));
+      var fin = L.ymdDe(new Date(Date.UTC(y, m + 1, 0)));
+      var meses = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+      return { ini: ini, fin: fin, lbl: meses[m] + ' ' + y };
+    }
+    var f = L.quincenaFin(S.qInicio);
+    return { ini: S.qInicio, fin: f, lbl: fechaCorta(S.qInicio) + ' → ' + fechaCorta(f) };
+  }
+
   function pantallaResumen() {
-    var i = S.qInicio, fin = L.quincenaFin(i), r = movsDe(i), h = '';
-    h += '<div class="card"><div class="qnav"><button class="btn small" data-act="qprev" aria-label="Quincena anterior">‹</button><div class="lbl">' + fechaCorta(i) + ' → ' + fechaCorta(fin) + '</div><button class="btn small" data-act="qnext" aria-label="Quincena siguiente">›</button></div>' +
+    var rg = rangoResumen(), i = rg.ini, fin = rg.fin, r = L.resumen(S.movs, i, fin), h = '';
+    h += '<div class="card">' +
+      '<div class="seg" style="margin-bottom:10px">' +
+        '<button type="button" class="' + (S.resumenModo === 'quincena' ? 'on' : '') + '" data-act="modoRes" data-v="quincena">Quincena</button>' +
+        '<button type="button" class="' + (S.resumenModo === 'mes' ? 'on' : '') + '" data-act="modoRes" data-v="mes">Mes</button>' +
+      '</div>' +
+      '<div class="qnav"><button class="btn small" data-act="qprev" aria-label="Anterior">‹</button><div class="lbl">' + rg.lbl + '</div><button class="btn small" data-act="qnext" aria-label="Siguiente">›</button></div>' +
       '<div class="tiles" style="margin-top:12px">' +
       '<div class="tile"><div class="k">Entró</div><div class="v">' + usd(r.ingresos) + '</div></div>' +
       '<div class="tile"><div class="k">Salió</div><div class="v">' + usd(r.salio) + '</div></div>' +
@@ -586,15 +603,24 @@
     var cols = ['fecha', 'tipo', 'descripcion', 'categoria', 'comercio', 'forma_pago', 'medio_pago', 'total_bs', 'pagado_hoy_bs', 'tasa_tipo', 'tasa', 'ref_usd', 'pagado_hoy_usd', 'registrado_por'];
     var q = function (v) { v = v == null ? '' : String(v); return /[",\n;]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
     var t = [cols.join(',')].concat(S.movs.map(function (m) { return cols.map(function (c) { return q(m[c]); }).join(','); })).join('\n');
-    var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + t], { type: 'text/csv' })); a.download = 'movimientos.csv'; document.body.appendChild(a); a.click(); a.remove();
+    var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + t], { type: 'text/csv' })); a.download = 'movimientos.csv'; document.body.appendChild(a); a.click(); a.remove();
   }
 
   /* ---------- eventos ---------- */
   var ACT = {
     tab: function (el) { S.tab = el.getAttribute('data-tab'); render(); window.scrollTo(0, 0); },
     recargar: loadAll, salir: async function () { await sb.auth.signOut(); S.user = null; S.movs = []; render(); },
-    qprev: function () { S.qInicio = L.quincenaAnterior(S.qInicio); render(); },
-    qnext: function () { S.qInicio = L.quincenaSiguiente(S.qInicio); render(); },
+    modoRes: function (el) { S.resumenModo = el.getAttribute('data-v'); render(); },
+    qprev: function () {
+      if (S.resumenModo === 'mes') { var d = L.aFecha(S.qInicio); S.qInicio = L.ymdDe(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1))); }
+      else S.qInicio = L.quincenaAnterior(S.qInicio);
+      render();
+    },
+    qnext: function () {
+      if (S.resumenModo === 'mes') { var d = L.aFecha(S.qInicio); S.qInicio = L.ymdDe(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1))); }
+      else S.qInicio = L.quincenaSiguiente(S.qInicio);
+      render();
+    },
     filtro: function (el) { S.filtro = el.getAttribute('data-v'); render(); },
     abrirRegistro: function () { abrirRegistro('gasto'); },
     cerrar: function () { cerrarSheet(); },
