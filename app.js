@@ -127,8 +127,32 @@
     return { ini: S.qInicio, fin: f, lbl: fechaCorta(S.qInicio) + ' → ' + fechaCorta(f) };
   }
 
+  function svgDona(grupos, porGrupo, total) {
+    if (!grupos.length || !(total > 0)) return '';
+    var colores = ['var(--accent)', 'var(--good)', 'var(--warn)', 'var(--bad)', '#4E79A7', '#7A6FA0'];
+    var r = 48, cx = 64, cy = 64, circ = 2 * Math.PI * r, offset = 0;
+    var segs = grupos.map(function (g, idx) {
+      var val = porGrupo[g] || 0, frac = val / total, dash = frac * circ;
+      var col = colores[idx % colores.length];
+      var s = '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="' + col + '" stroke-width="18" stroke-dasharray="' + dash.toFixed(2) + ' ' + circ.toFixed(2) + '" stroke-dashoffset="' + (-offset).toFixed(2) + '"></circle>';
+      offset += dash;
+      return s;
+    }).join('');
+    var leg = grupos.map(function (g, idx) {
+      var val = porGrupo[g] || 0, pct = Math.round(val / total * 100);
+      var col = colores[idx % colores.length];
+      return '<div class="leg-item"><div class="leg-lbl"><span class="leg-dot" style="background:' + col + '"></span><span>' + esc(g) + '</span></div><span class="num">' + pct + '% · ' + usd(val) + '</span></div>';
+    }).join('');
+    return '<div class="donut-wrap"><svg class="donut-svg" viewBox="0 0 128 128" aria-label="Distribución de gastos">' +
+      '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="var(--surface2)" stroke-width="18"></circle>' +
+      segs + '</svg><div class="donut-legend">' + leg + '</div></div>';
+  }
+
   function pantallaResumen() {
     var rg = rangoResumen(), i = rg.ini, fin = rg.fin, r = L.resumen(S.movs, i, fin), h = '';
+    var hoy = L.hoy(), tDolar = ultimaTasa('dolar', fin);
+    var aBs = function (u) { return tDolar && tDolar.valor > 0 ? '<div class="bs">' + bs(u * tDolar.valor) + '</div>' : ''; };
+
     h += '<div class="card">' +
       '<div class="seg" style="margin-bottom:10px">' +
         '<button type="button" class="' + (S.resumenModo === 'quincena' ? 'on' : '') + '" data-act="modoRes" data-v="quincena">Quincena</button>' +
@@ -136,33 +160,47 @@
       '</div>' +
       '<div class="qnav"><button class="btn small" data-act="qprev" aria-label="Anterior">‹</button><div class="lbl">' + rg.lbl + '</div><button class="btn small" data-act="qnext" aria-label="Siguiente">›</button></div>' +
       '<div class="tiles" style="margin-top:12px">' +
-      '<div class="tile"><div class="k">Entró</div><div class="v">' + usd(r.ingresos) + '</div></div>' +
-      '<div class="tile"><div class="k">Salió</div><div class="v">' + usd(r.salio) + '</div></div>' +
-      '<div class="tile accent"><div class="k">Queda</div><div class="v">' + usd(r.queda) + '</div></div>' +
-      '<div class="tile"><div class="k">A crédito</div><div class="v">' + usd(r.aCredito) + '</div></div></div>' +
-      '<p class="sub" style="margin-top:8px">Todo en $ al dólar BCV del día. “Salió” es lo que de verdad pagaste (inicial, abonos, pagos de deuda); “A crédito” es lo que quedó debiéndose.</p></div>';
+      '<div class="tile k-in"><div class="k">Entró</div><div class="v">' + usd(r.ingresos) + '</div>' + aBs(r.ingresos) + '</div>' +
+      '<div class="tile k-out"><div class="k">Salió</div><div class="v">' + usd(r.salio) + '</div>' + aBs(r.salio) + '</div>' +
+      '<div class="tile k-left"><div class="k">Queda</div><div class="v">' + usd(r.queda) + '</div>' + aBs(r.queda) + '</div>' +
+      '<div class="tile k-cred"><div class="k">A crédito</div><div class="v">' + usd(r.aCredito) + '</div>' + aBs(r.aCredito) + '</div></div>' +
+      '<p class="sub" style="margin-top:8px">Todo en $ al dólar BCV del día. “Salió” es lo que de verdad pagaste; “A crédito” es lo que quedó debiéndose.</p></div>';
+
     var viv = r.porCategoria['Víveres'] || 0, tope = S.cfg.tope_viveres * (S.resumenModo === 'mes' ? 2 : 1), est = L.estadoTope(viv, tope);
-    h += '<div class="card"><div class="rowx"><h3>Víveres</h3><span class="pill ' + (est === 'pasado' ? 'bad' : est === 'cerca' ? 'warn' : 'good') + '">' + usd(viv) + ' de ' + usd(tope) + '</span></div>' +
-      '<div class="bar ' + (est === 'pasado' ? 'bad' : est === 'cerca' ? 'warn' : 'good') + '"><i style="width:' + Math.min(100, tope > 0 ? viv / tope * 100 : 0) + '%"></i></div></div>';
+    var vivPct = tope > 0 ? Math.min(100, Math.round(viv / tope * 100)) : 0;
+    h += '<div class="card"><div class="rowx"><h3>Víveres</h3><span class="pill ' + (est === 'pasado' ? 'bad' : est === 'cerca' ? 'warn' : 'good') + '">' + vivPct + '% · ' + usd(viv) + ' de ' + usd(tope) + '</span></div>' +
+      '<div class="bar ' + (est === 'pasado' ? 'bad' : est === 'cerca' ? 'warn' : 'good') + '"><i style="width:' + vivPct + '%"></i></div>' +
+      (S.resumenModo === 'mes' ? '<div class="sub" style="margin-top:6px">Tope mensual auto-ajustado (2× quincena).</div>' : '') + '</div>';
+
     var grupos = L.GRUPOS.filter(function (g) { return r.porGrupo[g] > 0; });
     h += '<div class="card"><h3>En qué se fue (compras)</h3>';
     if (!grupos.length) h += '<div class="empty"><b>Todavía nada</b>Registra una compra con el botón +.</div>';
-    grupos.forEach(function (g) {
-      var cats = Object.keys(r.porCategoria).filter(function (c) { return L.grupoDe(c) === g; }).sort(function (a, b) { return r.porCategoria[b] - r.porCategoria[a]; });
-      h += '<div class="grp"><div class="gh"><b>' + esc(g) + '</b><span class="num">' + usd(r.porGrupo[g]) + '</span></div><div class="bar"><i style="width:' + (r.compras > 0 ? r.porGrupo[g] / r.compras * 100 : 0) + '%"></i></div>' +
-        '<div class="sub">' + cats.map(function (c) { return esc(c) + ' ' + usd(r.porCategoria[c]); }).join(' · ') + '</div></div>';
-    });
+    else {
+      h += svgDona(grupos, r.porGrupo, r.compras);
+      grupos.forEach(function (g) {
+        var cats = Object.keys(r.porCategoria).filter(function (c) { return L.grupoDe(c) === g; }).sort(function (a, b) { return r.porCategoria[b] - r.porCategoria[a]; });
+        h += '<div class="grp"><div class="gh"><b>' + esc(g) + '</b><span class="num">' + usd(r.porGrupo[g]) + '</span></div><div class="bar"><i style="width:' + (r.compras > 0 ? r.porGrupo[g] / r.compras * 100 : 0) + '%"></i></div>' +
+          '<div class="sub">' + cats.map(function (c) { return esc(c) + ' ' + usd(r.porCategoria[c]); }).join(' · ') + '</div></div>';
+      });
+    }
     h += '</div>';
+
     var prox = S.deudas.filter(function (d) { return d.saldo > 0 && d.fecha_limite && d.fecha_limite <= fin; }).slice(0, 6);
-    h += '<div class="card"><h3>Deudas que vencen en esta quincena o antes</h3>';
-    if (!prox.length) h += '<div class="empty">Nada pendiente para esta quincena.</div>';
+    h += '<div class="card"><h3>Deudas que vencen en este periodo o antes</h3>';
+    if (!prox.length) h += '<div class="empty">Nada pendiente para este periodo.</div>';
     prox.forEach(function (d) { h += '<div class="li" data-act="pagarDeuda" data-id="' + d.id + '"><div class="l"><div class="t">' + esc(d.nombre) + '</div><div class="m">' + fechaLarga(d.fecha_limite) + '</div></div><div class="r num">' + unid(d.saldo, d.moneda) + '</div></div>'; });
     h += '</div>';
-    var hoy = L.hoy(), faltan = tasaClaves.filter(function (k) { var t = S.tasas[hoy]; return !(t && t[k] > 0); });
-    h += '<div class="card"><h3>Tasas de hoy</h3>' + (faltan.length ? '<div class="banner" style="margin-top:0"><span>Faltan: ' + faltan.map(function (k) { return tasaNombre[k]; }).join(', ') + '. Se anotan al registrar algo.</span></div>' : '') +
-      '<div class="tiles" style="margin-top:8px">' + tasaClaves.map(function (k) { var t = ultimaTasa(k, hoy); return '<div class="tile"><div class="k">' + tasaNombre[k] + '</div><div class="v" style="font-size:16px">' + (t ? t.valor.toLocaleString('es-VE', { minimumFractionDigits: 2 }) : '—') + '</div>' + (t && !t.exacta ? '<div class="sub">del ' + fechaCorta(t.fecha) + '</div>' : '') + '</div>'; }).join('') + '</div></div>';
+
+    var faltan = tasaClaves.filter(function (k) { var t = S.tasas[hoy]; return !(t && t[k] > 0); });
+    h += '<div class="card"><h3>Monitor de divisas</h3>' + (faltan.length ? '<div class="banner" style="margin-top:0"><span>Faltan hoy: ' + faltan.map(function (k) { return tasaNombre[k]; }).join(', ') + '.</span></div>' : '') +
+      '<div class="fx-grid">' + tasaClaves.map(function (k) {
+        var t = ultimaTasa(k, hoy);
+        return '<div class="fx-card"><div class="k">' + tasaNombre[k] + '</div><div class="v">' + (t ? t.valor.toLocaleString('es-VE', { minimumFractionDigits: 2 }) : '—') + '</div>' + (t && !t.exacta ? '<div class="sub" style="font-size:11px">del ' + fechaCorta(t.fecha) + '</div>' : '') + '</div>';
+      }).join('') + '</div></div>';
+
     var pe = pendientes().length;
     if (pe) h += '<div class="banner"><span>Tienes ' + pe + ' factura' + (pe > 1 ? 's' : '') + ' por anotar.</span><button class="btn small" data-act="tab" data-tab="historial">Ver</button></div>';
+
     if (S.resumenModo === 'mes') {
       var mesKey = rg.ini.slice(0, 7);
       var topCom = S.vComercios.filter(function (c) { return c.mes === mesKey; }).slice(0, 5);
