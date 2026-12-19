@@ -5,7 +5,7 @@
   var $ = function (s) { return document.querySelector(s); };
   var app = $('#app'), tabs = $('#tabs'), sheet = $('#sheet'), toastEl = $('#toast');
 
-  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&', '<': '<', '>': '>', '"': '"', "'": ''' }[c]; }); }
+ function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function num(x) { var v = L.parseNum(x); return isFinite(v) ? v : 0; }
   function usd(x) { return x == null || isNaN(x) ? '—' : (x < 0 ? '-$' : '$') + Math.abs(x).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function bs(x) { return x == null || isNaN(x) ? '—' : 'Bs ' + Number(x).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
