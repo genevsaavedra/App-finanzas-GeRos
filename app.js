@@ -5,7 +5,10 @@
   var $ = function (s) { return document.querySelector(s); };
   var app = $('#app'), tabs = $('#tabs'), sheet = $('#sheet'), toastEl = $('#toast');
 
- function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function esc(s) {
+    var m = { '&': 'amp', '<': 'lt', '>': 'gt', '"': 'quot', "'": '#39' };
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&' + m[c] + ';'; });
+  }
   function num(x) { var v = L.parseNum(x); return isFinite(v) ? v : 0; }
   function usd(x) { return x == null || isNaN(x) ? '—' : (x < 0 ? '-$' : '$') + Math.abs(x).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function bs(x) { return x == null || isNaN(x) ? '—' : 'Bs ' + Number(x).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
@@ -26,7 +29,9 @@
   /* ---------- estado ---------- */
   var S = {
     user: null, por: store('por') || (CFG.PERSONAS || [])[0] || '', tab: 'resumen', qInicio: L.quincenaInicio(L.hoy()), resumenModo: 'quincena',
-    filtro: 'todos', movs: [], deudas: [], tasas: {}, lista: [], productos: [], cfg: { tope_viveres: 65 },
+    filtro: 'todos', busq: '', fIni: '', fFin: '',
+    movs: [], deudas: [], tasas: {}, lista: [], productos: [], cfg: { tope_viveres: 65 },
+    vComercios: [], vMensual: [], vDeudasRes: [],
     thumbs: {}, cargando: false, error: '', f: null, editLista: false, loginMsg: ''
   };
   var tasaClaves = ['dolar', 'euro', 'binance'];
@@ -41,13 +46,19 @@
         sb.from('tasas').select('*').order('fecha', { ascending: false }).limit(400),
         sb.from('lista_compras').select('*').order('orden', { ascending: true }),
         sb.from('productos').select('*').order('nombre', { ascending: true }).limit(2000),
-        sb.from('config').select('*')
+        sb.from('config').select('*'),
+        sb.from('v_gastos_comercio_mes').select('*').limit(200),
+        sb.from('v_resumen_mensual').select('*').limit(24),
+        sb.from('v_deudas_resumen').select('*')
       ]);
       for (var i = 0; i < r.length; i++) if (r[i].error) throw r[i].error;
       S.movs = r[0].data || []; S.deudas = r[1].data || [];
       S.tasas = {}; (r[2].data || []).forEach(function (t) { S.tasas[t.fecha] = { dolar: t.dolar, euro: t.euro, binance: t.binance }; });
       S.lista = r[3].data || []; S.productos = r[4].data || [];
       (r[5].data || []).forEach(function (c) { if (c.clave === 'tope_viveres') S.cfg.tope_viveres = +c.valor || 65; });
+      S.vComercios = r[6].data || [];
+      S.vMensual = r[7].data || [];
+      S.vDeudasRes = r[8].data || [];
     } catch (e) { S.error = 'No pude cargar los datos: ' + (e.message || e); }
     S.cargando = false; render();
   }
@@ -130,7 +141,7 @@
       '<div class="tile accent"><div class="k">Queda</div><div class="v">' + usd(r.queda) + '</div></div>' +
       '<div class="tile"><div class="k">A crédito</div><div class="v">' + usd(r.aCredito) + '</div></div></div>' +
       '<p class="sub" style="margin-top:8px">Todo en $ al dólar BCV del día. “Salió” es lo que de verdad pagaste (inicial, abonos, pagos de deuda); “A crédito” es lo que quedó debiéndose.</p></div>';
-    var viv = r.porCategoria['Víveres'] || 0, tope = S.cfg.tope_viveres, est = L.estadoTope(viv, tope);
+    var viv = r.porCategoria['Víveres'] || 0, tope = S.cfg.tope_viveres * (S.resumenModo === 'mes' ? 2 : 1), est = L.estadoTope(viv, tope);
     h += '<div class="card"><div class="rowx"><h3>Víveres</h3><span class="pill ' + (est === 'pasado' ? 'bad' : est === 'cerca' ? 'warn' : 'good') + '">' + usd(viv) + ' de ' + usd(tope) + '</span></div>' +
       '<div class="bar ' + (est === 'pasado' ? 'bad' : est === 'cerca' ? 'warn' : 'good') + '"><i style="width:' + Math.min(100, tope > 0 ? viv / tope * 100 : 0) + '%"></i></div></div>';
     var grupos = L.GRUPOS.filter(function (g) { return r.porGrupo[g] > 0; });
@@ -152,6 +163,16 @@
       '<div class="tiles" style="margin-top:8px">' + tasaClaves.map(function (k) { var t = ultimaTasa(k, hoy); return '<div class="tile"><div class="k">' + tasaNombre[k] + '</div><div class="v" style="font-size:16px">' + (t ? t.valor.toLocaleString('es-VE', { minimumFractionDigits: 2 }) : '—') + '</div>' + (t && !t.exacta ? '<div class="sub">del ' + fechaCorta(t.fecha) + '</div>' : '') + '</div>'; }).join('') + '</div></div>';
     var pe = pendientes().length;
     if (pe) h += '<div class="banner"><span>Tienes ' + pe + ' factura' + (pe > 1 ? 's' : '') + ' por anotar.</span><button class="btn small" data-act="tab" data-tab="historial">Ver</button></div>';
+    if (S.resumenModo === 'mes') {
+      var mesKey = rg.ini.slice(0, 7);
+      var topCom = S.vComercios.filter(function (c) { return c.mes === mesKey; }).slice(0, 5);
+      h += '<div class="card"><h3>Top comercios de ' + rg.lbl + '</h3>';
+      if (!topCom.length) h += '<div class="empty">Sin gastos en este mes.</div>';
+      topCom.forEach(function (c) {
+        h += '<div class="rowx" style="padding:4px 0"><span>' + esc(c.comercio) + ' <span class="sub">(' + c.visitas + ' visita' + (c.visitas > 1 ? 's' : '') + ')</span></span><span class="num">' + usd(c.total_usd) + '</span></div>';
+      });
+      h += '</div>';
+    }
     return h;
   }
 
@@ -209,8 +230,26 @@
 
   var FILTROS = [['todos', 'Todos'], ['pend', 'Por anotar'], ['gasto', 'Gastos'], ['ingreso', 'Ingresos'], ['pago_deuda', 'Deudas']];
   function pantallaHistorial() {
-    var xs = S.movs.filter(function (m) { return S.filtro === 'todos' || (S.filtro === 'pend' ? m.estado === 'pendiente' : m.tipo === S.filtro); });
-    var h = '<div class="card"><div class="chips">' + FILTROS.map(function (f) { return '<button class="chip' + (S.filtro === f[0] ? ' on' : '') + '" data-act="filtro" data-v="' + f[0] + '">' + f[1] + '</button>'; }).join('') + '</div></div><div class="card">';
+    var q = L.normalizar(S.busq || '');
+    var xs = S.movs.filter(function (m) {
+      if (S.filtro === 'pend' && m.estado !== 'pendiente') return false;
+      if (S.filtro !== 'todos' && S.filtro !== 'pend' && m.tipo !== S.filtro) return false;
+      if (S.fIni && m.fecha < S.fIni) return false;
+      if (S.fFin && m.fecha > S.fFin) return false;
+      if (q) {
+        var txt = L.normalizar((m.descripcion || '') + ' ' + (m.comercio || '') + ' ' + (m.categoria || ''));
+        if (txt.indexOf(q) === -1) return false;
+      }
+      return true;
+    });
+    var h = '<div class="card">' +
+      '<div class="chips">' + FILTROS.map(function (f) { return '<button class="chip' + (S.filtro === f[0] ? ' on' : '') + '" data-act="filtro" data-v="' + f[0] + '">' + f[1] + '</button>'; }).join('') + '</div>' +
+      '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">' +
+        '<input class="in" style="flex:1;min-width:140px" id="hBusq" placeholder="Buscar comercio o gasto…" value="' + esc(S.busq) + '">' +
+        '<input class="in" style="width:130px" type="date" id="hIni" value="' + esc(S.fIni) + '" aria-label="Desde">' +
+        '<input class="in" style="width:130px" type="date" id="hFin" value="' + esc(S.fFin) + '" aria-label="Hasta">' +
+        ((S.busq || S.fIni || S.fFin) ? '<button class="btn small" data-act="limpiarFiltros">Limpiar</button>' : '') +
+      '</div></div><div class="card">';
     if (!xs.length) h += '<div class="empty"><b>No hay movimientos</b>' + (S.cargando ? 'Cargando…' : 'Aquí aparece todo lo que registres.') + '</div>';
     xs.slice(0, 200).forEach(function (m) {
       var pen = m.estado === 'pendiente', signo = m.tipo === 'ingreso' ? '+' : '';
@@ -622,6 +661,7 @@
       render();
     },
     filtro: function (el) { S.filtro = el.getAttribute('data-v'); render(); },
+    limpiarFiltros: function () { S.busq = ''; S.fIni = ''; S.fFin = ''; render(); },
     abrirRegistro: function () { abrirRegistro('gasto'); },
     cerrar: function () { cerrarSheet(); },
     cerrarFuera: function (el, ev) { if (ev.target === el) cerrarSheet(); },
@@ -696,6 +736,9 @@
       reducirFoto(file).then(function (ft) { f.foto = ft; f.ia = {}; f.iaAdv = []; renderSheet(); }).catch(function (e) { toast(e.message, true); });
       return;
     }
+    if (el.id === 'hBusq') { S.busq = el.value; if (final) render(); return; }
+    if (el.id === 'hIni' && final) { S.fIni = el.value; render(); return; }
+    if (el.id === 'hFin' && final) { S.fFin = el.value; render(); return; }
     if (!p || !f) return;
     put(f, p, el.value); f.confirmar = false; if (f.errores.length) f.errores = [];
     if (p === 'fecha') { if (final) { precargarTasas(f); f.cashea.primera = L.sumarDias(f.fecha, 15); recalcularCuotas(f); renderSheet(); } return; }
