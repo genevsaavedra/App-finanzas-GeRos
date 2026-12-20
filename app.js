@@ -367,7 +367,7 @@
 
   function htmlDesglose(it) {
     var P = Array.isArray(it) ? it : (it.productos || []), D = Array.isArray(it) ? {} : (it.desglose || {});
-    var filas = [['Subtotal (exento)', D.subtotal_bs], ['Base imponible', D.base_imponible_bs], ['Exento', D.exento_bs], ['IVA' + (D.iva_porcentaje != null ? ' ' + D.iva_porcentaje + '%' : ''), D.iva_bs], ['Total', D.total_bs]].filter(function (x) { return x[1] != null; });
+    var filas = [['Subtotal', D.subtotal_bs], ['Base imponible', D.base_imponible_bs], ['Exento', D.exento_bs], ['IVA' + (D.iva_porcentaje != null ? ' ' + D.iva_porcentaje + '%' : ''), D.iva_bs], ['Total', D.total_bs]].filter(function (x) { return x[1] != null; });
     var h = '<div class="sec"><h3>Lo que leyó de la factura</h3>';
     if (filas.length) h += filas.map(function (x) { return '<div class="rowx sub"><span>' + x[0] + '</span><span class="num">' + bs(x[1]) + '</span></div>'; }).join('');
     if (P.length) {
